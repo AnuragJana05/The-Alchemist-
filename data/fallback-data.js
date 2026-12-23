@@ -10,7 +10,8 @@ window.__ALCHEMIST_FALLBACK_DATA__ = {
       "tier": 0,
       "color": "#f97316",
       "description": "Primal spark of heat, flame, and transformation.",
-      "starter": true
+      "starter": true,
+      "art": "assets/elements/fire.jpg"
     },
     {
       "id": "water",
@@ -20,7 +21,8 @@ window.__ALCHEMIST_FALLBACK_DATA__ = {
       "tier": 0,
       "color": "#38bdf8",
       "description": "Fluid essence of tides, rivers, and renewal.",
-      "starter": true
+      "starter": true,
+      "art": "assets/elements/water.jpg"
     },
     {
       "id": "earth",
@@ -30,7 +32,8 @@ window.__ALCHEMIST_FALLBACK_DATA__ = {
       "tier": 0,
       "color": "#84a94c",
       "description": "Solid foundation of soil, ore, and steady strength.",
-      "starter": true
+      "starter": true,
+      "art": "assets/elements/earth.jpg"
     },
     {
       "id": "air",
@@ -40,7 +43,8 @@ window.__ALCHEMIST_FALLBACK_DATA__ = {
       "tier": 0,
       "color": "#cbd5e1",
       "description": "Invisible breath drifting across the open sky.",
-      "starter": true
+      "starter": true,
+      "art": "assets/elements/air.jpg"
     },
     {
       "id": "steam",
@@ -50,7 +54,8 @@ window.__ALCHEMIST_FALLBACK_DATA__ = {
       "tier": 1,
       "color": "#94a3b8",
       "description": "Boiling water lifted into a hissing white mist.",
-      "starter": false
+      "starter": false,
+      "art": "assets/elements/steam.jpg"
     },
     {
       "id": "mud",
@@ -60,7 +65,8 @@ window.__ALCHEMIST_FALLBACK_DATA__ = {
       "tier": 1,
       "color": "#9c6b43",
       "description": "Rich damp clay-earth softened by water.",
-      "starter": false
+      "starter": false,
+      "art": "assets/elements/mud.jpg"
     },
     {
       "id": "lava",
@@ -70,7 +76,8 @@ window.__ALCHEMIST_FALLBACK_DATA__ = {
       "tier": 1,
       "color": "#ef4444",
       "description": "Molten stone burning beneath the crust of the world.",
-      "starter": false
+      "starter": false,
+      "art": "assets/elements/lava.jpg"
     },
     {
       "id": "dust",

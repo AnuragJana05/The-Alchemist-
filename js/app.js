@@ -1,5 +1,5 @@
 /**
- * The Alchemist — Core Crafting Engine, Data Loader, Persistence & UI Controller
+ * The Alchemist — Hand-Inked Parchment Edition
  *
  * Crafting Algorithm:
  * 1. Start the game & load elements/recipes JSON.
@@ -10,7 +10,7 @@
  *    - If found: resolve result element, check if already discovered, add if new (no duplicates).
  *    - Otherwise: display a no-reaction message.
  * 6. Save progress in LocalStorage.
- * 7. Repeat until all elements are discovered (or forever!).
+ * 7. Repeat across Laboratory, Recipe Book, Collection, and Journal views.
  */
 (function () {
   "use strict";
@@ -18,19 +18,16 @@
   const STORAGE_KEY = "the-alchemist.progress.v1";
 
   const CATEGORY_META = {
-    all: { label: "All", icon: "✦" },
-    base: { label: "Base", icon: "◈" },
-    matter: { label: "Matter", icon: "🪨" },
-    weather: { label: "Weather", icon: "☁️" },
-    nature: { label: "Nature", icon: "🌱" },
-    life: { label: "Life", icon: "🧬" },
-    craft: { label: "Craft", icon: "⚙️" },
-    arcane: { label: "Arcane", icon: "✨" },
+    all: { label: "All" },
+    base: { label: "Base" },
+    matter: { label: "Matter" },
+    weather: { label: "Weather" },
+    nature: { label: "Nature" },
+    life: { label: "Life" },
+    craft: { label: "Craft" },
+    arcane: { label: "Arcane" },
   };
 
-  /**
-   * Pure helper: normalize two ingredient IDs so order never matters.
-   */
   function makeRecipeKey(idA, idB) {
     return [String(idA), String(idB)].sort().join("+");
   }
@@ -42,6 +39,14 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  /** Render bespoke hand-inked illustration when available, else styled emblem. */
+  function renderElementMedia(el, imgClass, emojiClass) {
+    if (el.art) {
+      return `<img class="${imgClass}" src="${escapeHtml(el.art)}" alt="" draggable="false">`;
+    }
+    return `<span class="${emojiClass}" aria-hidden="true">${escapeHtml(el.icon)}</span>`;
   }
 
   class ParticleFX {
@@ -64,24 +69,24 @@
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    burst({ color = "#f0cf8e", count = 34, speed = 4.2, spread = "radial" } = {}) {
+    burst({ color = "#d99b38", count = 36, speed = 4.2, spread = "radial" } = {}) {
       this.resize();
       const cx = this.width / 2;
-      const cy = this.height * 0.44;
+      const cy = this.height * 0.62;
 
       for (let i = 0; i < count; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const mag = (spread === "puff" ? 0.6 : 1.1) + Math.random() * speed;
+        const angle = spread === "puff" ? -Math.PI / 2 + (Math.random() - 0.5) * 1.4 : Math.random() * Math.PI * 2;
+        const mag = (spread === "puff" ? 0.9 : 1.2) + Math.random() * speed;
         this.particles.push({
-          x: cx + (Math.random() - 0.5) * 14,
-          y: cy + (Math.random() - 0.5) * 14,
+          x: cx + (Math.random() - 0.5) * 26,
+          y: cy + (Math.random() - 0.5) * 12,
           vx: Math.cos(angle) * mag,
-          vy: Math.sin(angle) * mag - (spread === "puff" ? 1.1 : 0.4),
-          size: spread === "puff" ? 3 + Math.random() * 5 : 2 + Math.random() * 3.8,
+          vy: Math.sin(angle) * mag - 1.1,
+          size: spread === "puff" ? 4 + Math.random() * 5 : 2 + Math.random() * 3.8,
           alpha: 1,
           decay: 0.015 + Math.random() * 0.018,
-          color: i % 4 === 0 ? "#fff6dc" : color,
-          gravity: spread === "puff" ? -0.04 : 0.055,
+          color: i % 3 === 0 ? "#fff4d2" : color,
+          gravity: spread === "puff" ? -0.05 : 0.05,
         });
       }
 
@@ -106,7 +111,7 @@
           this.ctx.globalAlpha = Math.max(0, p.alpha);
           this.ctx.fillStyle = p.color;
           this.ctx.shadowColor = p.color;
-          this.ctx.shadowBlur = 10;
+          this.ctx.shadowBlur = 9;
           this.ctx.beginPath();
           this.ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
           this.ctx.fill();
@@ -133,21 +138,25 @@
       this.recipeMap = new Map();
       this.starterIds = [];
 
-      // Player state (persisted to localStorage)
-      this.discovered = []; // ordered unique element IDs
+      // Persisted state
+      this.discovered = [];
       this.discoveredSet = new Set();
-      this.discoveredRecipes = new Set(); // normalized keys "a+b"
+      this.discoveredRecipes = new Set();
+      this.discoveryLog = []; // { type: 'new'|'known'|'none', a, b, result?, time }
+      this.recipeOrigin = {}; // resultId -> { a, b }
       this.attempts = 0;
       this.soundEnabled = true;
       this.autoBrew = false;
       this.victoryShown = false;
 
       // Transient UI state
+      this.activeView = "laboratory";
       this.slots = [null, null];
-      this.activeCategory = "all";
-      this.searchQuery = "";
-      this.sortMode = "discovered";
-      this.activeJournalTab = "recipes";
+      this.labSearch = "";
+      this.recipeFilter = "discovered";
+      this.collectionCategory = "all";
+      this.collectionSearch = "";
+      this.collectionSort = "tier";
       this.newlyUnlockedIds = new Set();
       this.pulsingId = null;
       this.hintIndex = 0;
@@ -160,14 +169,6 @@
 
     cacheDom() {
       const ids = [
-        "progress-count",
-        "progress-bar",
-        "progress-fill",
-        "btn-hint",
-        "btn-journal",
-        "btn-sound",
-        "btn-reset",
-        "toggle-autobrew",
         "altar",
         "fx-canvas",
         "slot-a",
@@ -175,31 +176,46 @@
         "slot-a-content",
         "slot-b-content",
         "btn-combine",
-        "btn-swap",
         "btn-clear",
-        "result-card",
-        "hint-banner",
-        "hint-text",
+        "btn-hint",
         "btn-hint-next",
         "btn-hint-close",
-        "attempts-meta",
-        "recent-list",
-        "inventory-showing",
+        "hint-banner",
+        "hint-text",
+        "result-card",
+        "elements-count",
+        "btn-toggle-search",
+        "quick-search-wrap",
         "search-input",
-        "sort-select",
-        "filter-pills",
         "elements-grid",
         "empty-filter",
-        "btn-clear-filter",
-        "journal-modal",
+        "progress-badge",
+        "recent-list",
+        "recipes-subtitle",
+        "recipes-body",
+        "collection-subtitle",
+        "collection-search",
+        "collection-sort",
+        "filter-pills",
+        "collection-grid",
         "journal-subtitle",
         "journal-body",
+        "btn-settings",
+        "settings-modal",
+        "toggle-sound",
+        "toggle-autobrew",
+        "settings-progress-text",
+        "btn-reset",
         "reset-modal",
         "btn-confirm-reset",
         "victory-modal",
         "victory-stats",
         "btn-victory-reset",
         "toast-region",
+        "view-laboratory",
+        "view-recipes",
+        "view-collection",
+        "view-journal",
       ];
 
       for (const id of ids) {
@@ -218,10 +234,6 @@
       this.renderAll();
     }
 
-    /**
-     * Load canonical JSON files via fetch; fall back to window.__ALCHEMIST_FALLBACK_DATA__
-     * only if opened directly via file:// where browsers block JSON fetch requests.
-     */
     async loadGameData() {
       let elementsData = null;
       let recipesData = null;
@@ -252,9 +264,7 @@
       for (const el of this.elements) {
         if (!this.elementsById.has(el.id)) {
           this.elementsById.set(el.id, el);
-          if (el.starter) {
-            this.starterIds.push(el.id);
-          }
+          if (el.starter) this.starterIds.push(el.id);
         }
       }
 
@@ -278,6 +288,8 @@
       this.discovered = [];
       this.discoveredSet.clear();
       this.discoveredRecipes.clear();
+      this.discoveryLog = [];
+      this.recipeOrigin = {};
       this.attempts = 0;
       this.soundEnabled = true;
       this.autoBrew = false;
@@ -300,28 +312,41 @@
               for (const key of parsed.discoveredRecipes) {
                 if (this.recipeMap.has(key)) {
                   this.discoveredRecipes.add(key);
+                  const rec = this.recipeMap.get(key);
+                  if (!this.recipeOrigin[rec.result]) {
+                    this.recipeOrigin[rec.result] = { a: rec.ingredients[0], b: rec.ingredients[1] };
+                  }
+                }
+              }
+            }
+            if (Array.isArray(parsed.discoveryLog)) {
+              this.discoveryLog = parsed.discoveryLog.slice(0, 40);
+            }
+            if (parsed.recipeOrigin && typeof parsed.recipeOrigin === "object") {
+              for (const [resId, pair] of Object.entries(parsed.recipeOrigin)) {
+                if (
+                  this.elementsById.has(resId) &&
+                  pair &&
+                  this.elementsById.has(pair.a) &&
+                  this.elementsById.has(pair.b)
+                ) {
+                  this.recipeOrigin[resId] = { a: pair.a, b: pair.b };
                 }
               }
             }
             if (typeof parsed.attempts === "number" && Number.isFinite(parsed.attempts) && parsed.attempts >= 0) {
               this.attempts = Math.floor(parsed.attempts);
             }
-            if (typeof parsed.soundEnabled === "boolean") {
-              this.soundEnabled = parsed.soundEnabled;
-            }
-            if (typeof parsed.autoBrew === "boolean") {
-              this.autoBrew = parsed.autoBrew;
-            }
-            if (typeof parsed.victoryShown === "boolean") {
-              this.victoryShown = parsed.victoryShown;
-            }
+            if (typeof parsed.soundEnabled === "boolean") this.soundEnabled = parsed.soundEnabled;
+            if (typeof parsed.autoBrew === "boolean") this.autoBrew = parsed.autoBrew;
+            if (typeof parsed.victoryShown === "boolean") this.victoryShown = parsed.victoryShown;
           }
         }
       } catch {
-        // Gracefully ignore malformed localStorage state and rebuild defaults.
+        // Gracefully recover from malformed localStorage state.
       }
 
-      // Always guarantee initial starter elements are present with zero duplicates.
+      // Guarantee starters are always present without duplicates.
       for (const starterId of this.starterIds) {
         if (!this.discoveredSet.has(starterId)) {
           this.discoveredSet.add(starterId);
@@ -336,6 +361,8 @@
       const payload = {
         discovered: this.discovered,
         discoveredRecipes: Array.from(this.discoveredRecipes),
+        discoveryLog: this.discoveryLog.slice(0, 40),
+        recipeOrigin: this.recipeOrigin,
         attempts: this.attempts,
         soundEnabled: this.soundEnabled,
         autoBrew: this.autoBrew,
@@ -345,21 +372,23 @@
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       } catch {
-        // Storage quota or privacy mode fallback — game keeps running in memory.
+        // Privacy mode fallback — continue running in memory.
       }
     }
 
     resetProgress() {
+      clearTimeout(this.autoBrewTimer);
       this.slots = [null, null];
       this.discovered = [];
       this.discoveredSet.clear();
       this.discoveredRecipes.clear();
+      this.discoveryLog = [];
+      this.recipeOrigin = {};
       this.newlyUnlockedIds.clear();
       this.attempts = 0;
       this.victoryShown = false;
       this.hintIndex = 0;
-      this.activeCategory = "all";
-      this.searchQuery = "";
+      this.labSearch = "";
       this.dom["search-input"].value = "";
 
       for (const id of this.starterIds) {
@@ -371,20 +400,39 @@
 
       this.saveProgress();
       this.hideHintBanner();
-      this.renderCategoryFilters();
-      this.renderIdleResult();
+      this.hideResultBanner();
       this.renderAll();
-      this.showToast("Progress reset — back to the four primal elements.");
+      this.showToast("Workshop reset to the four primal elements.");
       this.audio.playClear();
     }
 
+    switchView(viewName) {
+      const valid = ["laboratory", "recipes", "collection", "journal"];
+      if (!valid.includes(viewName)) return;
+      this.activeView = viewName;
+
+      document.querySelectorAll(".nav-tab").forEach((tab) => {
+        const isActive = tab.dataset.view === viewName;
+        tab.classList.toggle("is-active", isActive);
+        tab.setAttribute("aria-selected", String(isActive));
+      });
+
+      valid.forEach((v) => {
+        this.dom[`view-${v}`].classList.toggle("is-active", v === viewName);
+      });
+
+      if (viewName === "recipes") this.renderRecipeBook();
+      if (viewName === "collection") this.renderCollection();
+      if (viewName === "journal") this.renderJournal();
+    }
+
     /**
-     * Core crafting step: check unordered combination, deduplicate, persist, and give feedback.
+     * Core crafting algorithm: normalize order, check recipe, deduplicate, save, animate.
      */
     combineSelected() {
       const [idA, idB] = this.slots;
       if (!idA || !idB) {
-        this.showResultNone("Select two elements before transmuting.");
+        this.showResultNone("Select two elements to combine.");
         return;
       }
 
@@ -400,20 +448,17 @@
       const key = makeRecipeKey(idA, idB);
       const recipe = this.recipeMap.get(key);
 
-      // Brief crucible animation pulse
       this.dom["altar"].classList.remove("is-transmuting", "is-fizzle");
       void this.dom["altar"].offsetWidth;
 
       if (!recipe) {
         this.dom["altar"].classList.add("is-fizzle");
-        this.fx.burst({ color: "#8c7d6b", count: 16, speed: 1.8, spread: "puff" });
+        this.fx.burst({ color: "#9c876e", count: 18, speed: 2.0, spread: "puff" });
         this.audio.playNoReaction();
+        this.discoveryLog.unshift({ type: "none", a: elA.id, b: elB.id, time: Date.now() });
+        this.discoveryLog = this.discoveryLog.slice(0, 40);
         this.saveProgress();
-        this.showResultNone(
-          `${elA.name} and ${elB.name} did not react. Try a different combination!`,
-          elA,
-          elB
-        );
+        this.showResultNone(`${elA.name} + ${elB.name} did not react.`, elA, elB);
         this.renderStats();
         return;
       }
@@ -428,40 +473,45 @@
       const isNewRecipe = !this.discoveredRecipes.has(key);
 
       this.discoveredRecipes.add(key);
+      if (!this.recipeOrigin[resultEl.id]) {
+        this.recipeOrigin[resultEl.id] = { a: elA.id, b: elB.id };
+      }
+
       this.dom["altar"].classList.add("is-transmuting");
-      setTimeout(() => this.dom["altar"].classList.remove("is-transmuting"), 550);
+      setTimeout(() => this.dom["altar"].classList.remove("is-transmuting"), 600);
 
       if (isNewElement) {
         this.discoveredSet.add(resultEl.id);
         this.discovered.push(resultEl.id);
         this.newlyUnlockedIds.add(resultEl.id);
+        this.discoveryLog.unshift({ type: "new", a: elA.id, b: elB.id, result: resultEl.id, time: Date.now() });
 
-        this.fx.burst({ color: resultEl.color || "#f0cf8e", count: 44, speed: 4.8 });
+        this.fx.burst({ color: resultEl.color || "#e6a944", count: 44, speed: 4.5 });
         this.audio.playDiscover();
         this.showResultNew(resultEl, elA, elB);
-        this.showToast(`Discovered ${resultEl.icon} ${resultEl.name}!`);
+        this.showToast(`Discovered ${resultEl.name}!`);
 
-        // Clear newly unlocked glow marker after a few seconds
         setTimeout(() => {
           this.newlyUnlockedIds.delete(resultEl.id);
           this.renderInventory();
-        }, 5000);
+        }, 4500);
       } else {
         this.pulsingId = resultEl.id;
-        this.fx.burst({ color: "#fbbf24", count: 20, speed: 2.6 });
+        this.discoveryLog.unshift({ type: "known", a: elA.id, b: elB.id, result: resultEl.id, time: Date.now() });
+        this.fx.burst({ color: "#d9a952", count: 18, speed: 2.4 });
         this.audio.playAlreadyKnown();
         this.showResultKnown(resultEl, elA, elB, isNewRecipe);
 
         setTimeout(() => {
           this.pulsingId = null;
           this.renderInventory();
-        }, 850);
+        }, 800);
       }
 
+      this.discoveryLog = this.discoveryLog.slice(0, 40);
       this.saveProgress();
       this.renderAll();
 
-      // Check Magnum Opus completion
       if (this.discoveredSet.size === this.elements.length && !this.victoryShown) {
         this.victoryShown = true;
         this.saveProgress();
@@ -470,20 +520,13 @@
     }
 
     selectElement(elementId, targetSlot = null) {
-      if (!this.elementsById.has(elementId) || !this.discoveredSet.has(elementId)) {
-        return;
-      }
+      if (!this.elementsById.has(elementId) || !this.discoveredSet.has(elementId)) return;
 
       let slotIdx = targetSlot;
       if (slotIdx === null || (slotIdx !== 0 && slotIdx !== 1)) {
-        if (!this.slots[0]) {
-          slotIdx = 0;
-        } else if (!this.slots[1]) {
-          slotIdx = 1;
-        } else {
-          // Both slots filled: roll forward cleanly so players can keep experimenting rapidly
-          slotIdx = 1;
-        }
+        if (!this.slots[0]) slotIdx = 0;
+        else if (!this.slots[1]) slotIdx = 1;
+        else slotIdx = 1;
       }
 
       this.slots[slotIdx] = elementId;
@@ -494,10 +537,8 @@
       if (this.autoBrew && this.slots[0] && this.slots[1]) {
         clearTimeout(this.autoBrewTimer);
         this.autoBrewTimer = setTimeout(() => {
-          if (this.slots[0] && this.slots[1]) {
-            this.combineSelected();
-          }
-        }, 230);
+          if (this.slots[0] && this.slots[1]) this.combineSelected();
+        }, 240);
       }
     }
 
@@ -518,35 +559,24 @@
       this.renderInventory();
     }
 
-    swapSlots() {
-      if (!this.slots[0] && !this.slots[1]) return;
-      this.slots = [this.slots[1], this.slots[0]];
-      this.audio.playSelect(0);
-      this.renderSlots();
-      this.renderInventory();
-    }
-
-    loadPairIntoCrucible(idA, idB, shouldCloseJournal = false) {
+    loadPairIntoLab(idA, idB) {
       if (!this.discoveredSet.has(idA) || !this.discoveredSet.has(idB)) return;
       clearTimeout(this.autoBrewTimer);
       this.slots = [idA, idB];
+      this.switchView("laboratory");
       this.renderSlots();
       this.renderInventory();
-      if (shouldCloseJournal) {
-        this.closeModal("journal-modal");
-      }
       this.audio.playSelect(0);
     }
 
     getCraftableHints() {
       const hints = [];
-      const seenResults = new Set();
-
+      const seen = new Set();
       for (const rec of this.recipes) {
         const [a, b] = rec.ingredients;
         if (this.discoveredSet.has(a) && this.discoveredSet.has(b) && !this.discoveredSet.has(rec.result)) {
-          if (!seenResults.has(rec.result)) {
-            seenResults.add(rec.result);
+          if (!seen.has(rec.result)) {
+            seen.add(rec.result);
             hints.push(rec);
           }
         }
@@ -559,17 +589,15 @@
       if (hints.length === 0) {
         this.dom["hint-text"].textContent =
           this.discoveredSet.size === this.elements.length
-            ? "You have discovered every single element in the grimoire!"
-            : "Every currently reachable element has been discovered.";
-        this.dom["hint-banner"].classList.remove("hidden");
-        return;
+            ? "Every element in the grimoire has been discovered!"
+            : "No more craftable hints remain.";
+      } else {
+        const hint = hints[this.hintIndex % hints.length];
+        this.hintIndex += 1;
+        const firstEl = this.elementsById.get(hint.ingredients[0]);
+        this.dom["hint-text"].innerHTML =
+          `<em>${escapeHtml(hint.hint)}</em> Try starting with <strong>${escapeHtml(firstEl.name)}</strong>.`;
       }
-
-      const hint = hints[this.hintIndex % hints.length];
-      this.hintIndex += 1;
-      const firstEl = this.elementsById.get(hint.ingredients[0]);
-      this.dom["hint-text"].innerHTML =
-        `${escapeHtml(hint.hint)} <em>(Try starting with <strong>${escapeHtml(firstEl.icon)} ${escapeHtml(firstEl.name)}</strong>.)</em>`;
       this.dom["hint-banner"].classList.remove("hidden");
     }
 
@@ -577,105 +605,107 @@
       this.dom["hint-banner"].classList.add("hidden");
     }
 
+    hideResultBanner() {
+      this.dom["result-card"].classList.add("hidden");
+    }
+
+    showResultNew(resultEl, elA, elB) {
+      const card = this.dom["result-card"];
+      card.className = "result-banner result-banner--new";
+      card.innerHTML = `
+        <div class="result-banner__icon">${renderElementMedia(resultEl, "", "")}</div>
+        <div class="result-banner__text">
+          <span class="result-banner__tag">✦ New Discovery</span>
+          <span class="result-banner__title">${escapeHtml(resultEl.name)}</span>
+          <small> (${escapeHtml(elA.name)} + ${escapeHtml(elB.name)})</small>
+        </div>
+      `;
+    }
+
+    showResultKnown(resultEl, elA, elB, isNewRecipe) {
+      const card = this.dom["result-card"];
+      card.className = "result-banner result-banner--known";
+      card.innerHTML = `
+        <div class="result-banner__icon">${renderElementMedia(resultEl, "", "")}</div>
+        <div class="result-banner__text">
+          <span class="result-banner__tag">${isNewRecipe ? "★ Alternate Formula" : "Already Discovered"}</span>
+          <span class="result-banner__title">${escapeHtml(resultEl.name)}</span>
+          <small> (${escapeHtml(elA.name)} + ${escapeHtml(elB.name)})</small>
+        </div>
+      `;
+    }
+
+    showResultNone(message) {
+      const card = this.dom["result-card"];
+      card.className = "result-banner result-banner--none";
+      card.innerHTML = `
+        <div class="result-banner__icon"><span>💨</span></div>
+        <div class="result-banner__text">
+          <span class="result-banner__tag">No Reaction</span>
+          <span class="result-banner__title">${escapeHtml(message)}</span>
+        </div>
+      `;
+    }
+
     renderAll() {
       this.renderStats();
       this.renderSlots();
       this.renderInventory();
       this.renderRecentDiscoveries();
-      this.dom["btn-sound"].setAttribute("aria-pressed", String(this.soundEnabled));
+      if (this.activeView === "recipes") this.renderRecipeBook();
+      if (this.activeView === "collection") this.renderCollection();
+      if (this.activeView === "journal") this.renderJournal();
+      this.dom["toggle-sound"].checked = this.soundEnabled;
       this.dom["toggle-autobrew"].checked = this.autoBrew;
     }
 
     renderStats() {
       const found = this.discoveredSet.size;
       const total = this.elements.length;
-      const pct = total > 0 ? Math.round((found / total) * 100) : 0;
-
-      this.dom["progress-count"].textContent = `${found} / ${total}`;
-      this.dom["progress-fill"].style.width = `${pct}%`;
-      this.dom["progress-bar"].setAttribute("aria-valuenow", String(pct));
-      this.dom["attempts-meta"].textContent = `${this.attempts} ${this.attempts === 1 ? "attempt" : "attempts"}`;
+      this.dom["elements-count"].textContent = String(found);
+      this.dom["progress-badge"].textContent = `${found} / ${total}`;
+      this.dom["settings-progress-text"].textContent = `${found} / ${total} elements discovered`;
     }
 
     renderSlots() {
-      const slotConfigs = [
-        { idx: 0, btn: this.dom["slot-a"], content: this.dom["slot-a-content"], label: "First Element" },
-        { idx: 1, btn: this.dom["slot-b"], content: this.dom["slot-b-content"], label: "Second Element" },
+      const configs = [
+        { idx: 0, elBtn: this.dom["slot-a"], content: this.dom["slot-a-content"] },
+        { idx: 1, elBtn: this.dom["slot-b"], content: this.dom["slot-b-content"] },
       ];
 
-      for (const cfg of slotConfigs) {
+      for (const cfg of configs) {
         const id = this.slots[cfg.idx];
-        const el = id ? this.elementsById.get(id) : null;
-
-        if (el) {
-          cfg.btn.classList.add("is-filled");
-          cfg.btn.style.setProperty("--slot-color", el.color || "#d4ab63");
-          cfg.btn.setAttribute("aria-label", `Slot ${cfg.idx + 1}: ${el.name}. Click to remove.`);
+        const item = id ? this.elementsById.get(id) : null;
+        if (item) {
+          cfg.elBtn.classList.add("is-filled");
+          cfg.elBtn.setAttribute("aria-label", `Slot ${cfg.idx + 1}: ${item.name}. Click to remove.`);
           cfg.content.innerHTML = `
-            <span class="slot__icon" aria-hidden="true">${escapeHtml(el.icon)}</span>
-            <span class="slot__name">${escapeHtml(el.name)}</span>
+            ${renderElementMedia(item, "slot__art", "slot__emoji")}
+            <span class="slot__name">${escapeHtml(item.name)}</span>
             <span class="slot__remove-hint">Click to remove</span>
           `;
         } else {
-          cfg.btn.classList.remove("is-filled");
-          cfg.btn.style.removeProperty("--slot-color");
-          cfg.btn.setAttribute("aria-label", `Slot ${cfg.idx + 1} empty. Drop or click an element.`);
-          cfg.content.innerHTML = `
-            <span class="slot__placeholder-icon" aria-hidden="true">+</span>
-            <span class="slot__placeholder-label">${cfg.label}</span>
-          `;
+          cfg.elBtn.classList.remove("is-filled");
+          cfg.elBtn.setAttribute("aria-label", `Ingredient slot ${cfg.idx + 1}. Click or drop an element.`);
+          cfg.content.innerHTML = `<span class="slot__plus" aria-hidden="true">+</span>`;
         }
       }
 
-      const bothFilled = Boolean(this.slots[0] && this.slots[1]);
-      const anyFilled = Boolean(this.slots[0] || this.slots[1]);
-      this.dom["btn-combine"].disabled = !bothFilled;
-      this.dom["btn-swap"].disabled = !anyFilled;
-      this.dom["btn-clear"].disabled = !anyFilled;
-    }
-
-    renderCategoryFilters() {
-      const categories = ["all", ...new Set(this.elements.map((e) => e.category))];
-      this.dom["filter-pills"].innerHTML = categories
-        .map((cat) => {
-          const meta = CATEGORY_META[cat] || { label: cat, icon: "•" };
-          const active = cat === this.activeCategory ? "is-active" : "";
-          return `<button type="button" class="filter-pill ${active}" data-category="${escapeHtml(cat)}" role="tab" aria-selected="${cat === this.activeCategory}">${escapeHtml(meta.label)}</button>`;
-        })
-        .join("");
-    }
-
-    getFilteredElements() {
-      const query = this.searchQuery.trim().toLowerCase();
-      let list = this.discovered.map((id) => this.elementsById.get(id)).filter(Boolean);
-
-      if (this.activeCategory !== "all") {
-        list = list.filter((el) => el.category === this.activeCategory);
-      }
-
-      if (query) {
-        list = list.filter(
-          (el) =>
-            el.name.toLowerCase().includes(query) ||
-            el.category.toLowerCase().includes(query) ||
-            (el.description && el.description.toLowerCase().includes(query))
-        );
-      }
-
-      if (this.sortMode === "alpha") {
-        list.sort((a, b) => a.name.localeCompare(b.name));
-      } else if (this.sortMode === "tier") {
-        list.sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name));
-      } else if (this.sortMode === "category") {
-        list.sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
-      }
-
-      return list;
+      const both = Boolean(this.slots[0] && this.slots[1]);
+      const any = Boolean(this.slots[0] || this.slots[1]);
+      this.dom["btn-combine"].disabled = !both;
+      this.dom["btn-clear"].disabled = !any;
     }
 
     renderInventory() {
-      const list = this.getFilteredElements();
-      this.dom["inventory-showing"].textContent = `${list.length} ${list.length === 1 ? "item" : "items"}`;
+      const query = this.labSearch.trim().toLowerCase();
+      let list = this.discovered.map((id) => this.elementsById.get(id)).filter(Boolean);
+
+      if (query) {
+        list = list.filter(
+          (el) => el.name.toLowerCase().includes(query) || el.category.toLowerCase().includes(query)
+        );
+      }
 
       if (list.length === 0) {
         this.dom["elements-grid"].innerHTML = "";
@@ -685,15 +715,14 @@
 
       this.dom["empty-filter"].classList.add("hidden");
 
-      const html = list
+      const cardsHtml = list
         .map((el) => {
           const inA = this.slots[0] === el.id;
           const inB = this.slots[1] === el.id;
-          const selected = inA || inB;
-          const badge = inA && inB ? "1 & 2" : inA ? "1" : inB ? "2" : "";
-          const classes = [
+          const badge = inA && inB ? "1&2" : inA ? "1" : inB ? "2" : "";
+          const cls = [
             "element-card",
-            selected ? "is-selected" : "",
+            inA || inB ? "is-selected" : "",
             this.newlyUnlockedIds.has(el.id) ? "is-newly-unlocked" : "",
             this.pulsingId === el.id ? "is-pulse" : "",
           ]
@@ -703,32 +732,44 @@
           return `
             <button
               type="button"
-              class="${classes}"
+              class="${cls}"
               draggable="true"
               data-element-id="${escapeHtml(el.id)}"
-              style="--el-color: ${escapeHtml(el.color || "#d4ab63")}"
               title="${escapeHtml(el.name)} — ${escapeHtml(el.description)}"
               role="listitem"
             >
-              ${this.newlyUnlockedIds.has(el.id) ? '<span class="element-card__new-dot" aria-label="New discovery"></span>' : ""}
-              ${badge ? `<span class="element-card__slot-badge" aria-label="In slot ${badge}">${badge}</span>` : ""}
-              <span class="element-card__orb" aria-hidden="true">${escapeHtml(el.icon)}</span>
+              ${this.newlyUnlockedIds.has(el.id) ? '<span class="element-card__new-dot"></span>' : ""}
+              ${badge ? `<span class="element-card__slot-badge">${badge}</span>` : ""}
+              <div class="element-card__media">
+                ${renderElementMedia(el, "element-card__art", "element-card__emoji")}
+              </div>
               <span class="element-card__name">${escapeHtml(el.name)}</span>
-              <span class="element-card__tier">Tier ${el.tier}</span>
             </button>
           `;
         })
         .join("");
 
-      this.dom["elements-grid"].innerHTML = html;
+      // Match the reference image: pad with dashed "+" placeholders up to a full 4x3 grid (12) when not searching
+      let placeholdersHtml = "";
+      if (!query) {
+        const minSlots = 12;
+        const targetCount = list.length < minSlots ? minSlots : Math.ceil(list.length / 4) * 4;
+        const emptyCount = targetCount - list.length;
+        for (let i = 0; i < emptyCount; i++) {
+          placeholdersHtml += `<div class="element-slot-empty" aria-hidden="true">+</div>`;
+        }
+      }
+
+      this.dom["elements-grid"].innerHTML = cardsHtml + placeholdersHtml;
     }
 
     renderRecentDiscoveries() {
       const nonStarters = this.discovered.filter((id) => !this.starterIds.includes(id));
-      const recent = nonStarters.slice(-6).reverse();
+      const recent = nonStarters.slice(-5).reverse();
 
       if (recent.length === 0) {
-        this.dom["recent-list"].innerHTML = '<span class="recent-strip__empty">New discoveries will appear here.</span>';
+        this.dom["recent-list"].innerHTML =
+          '<p class="recent-empty">Combine two elements to record your first discovery.</p>';
         return;
       }
 
@@ -736,151 +777,62 @@
         .map((id) => {
           const el = this.elementsById.get(id);
           if (!el) return "";
+          const origin = this.recipeOrigin[id];
+          const formulaText =
+            origin && this.elementsById.get(origin.a) && this.elementsById.get(origin.b)
+              ? `${this.elementsById.get(origin.a).name} + ${this.elementsById.get(origin.b).name}`
+              : `Tier ${el.tier}`;
+          const loadAttrs = origin
+            ? `data-load-pair="${escapeHtml(origin.a)}|${escapeHtml(origin.b)}"`
+            : `data-recent-id="${escapeHtml(el.id)}"`;
+
           return `
-            <button type="button" class="recent-chip" data-recent-id="${escapeHtml(el.id)}" title="Place ${escapeHtml(el.name)} in the crucible">
-              <span aria-hidden="true">${escapeHtml(el.icon)}</span>
-              <span>${escapeHtml(el.name)}</span>
+            <button type="button" class="recent-row" ${loadAttrs} title="Load ${escapeHtml(el.name)} into the chamber">
+              <span class="recent-row__icon">${renderElementMedia(el, "", "")}</span>
+              <span class="recent-row__name">${escapeHtml(el.name)}</span>
+              <span class="recent-row__formula">${escapeHtml(formulaText)}</span>
             </button>
           `;
         })
         .join("");
     }
 
-    renderIdleResult() {
-      const card = this.dom["result-card"];
-      card.className = "result-card result-card--idle";
-      card.innerHTML = `
-        <p class="result-card__idle-text">
-          Select <strong>two elements</strong> from your grimoire shelf to begin transmutation.
-          <span class="result-card__tip">Try combining <kbd>Fire</kbd> + <kbd>Water</kbd>.</span>
-        </p>
-      `;
-    }
+    renderRecipeBook() {
+      this.dom["recipes-subtitle"].textContent =
+        `${this.discoveredRecipes.size} / ${this.recipes.length} formulas recorded in your ledger`;
 
-    showResultNew(resultEl, elA, elB) {
-      const card = this.dom["result-card"];
-      card.className = "result-card result-card--new";
-      card.style.setProperty("--result-color", resultEl.color || "#4ade80");
-      card.innerHTML = `
-        <div class="result-card__badge-icon" aria-hidden="true">${escapeHtml(resultEl.icon)}</div>
-        <div class="result-card__body">
-          <span class="result-card__eyebrow">✦ New Discovery</span>
-          <h3 class="result-card__title">${escapeHtml(resultEl.name)}</h3>
-          <p class="result-card__formula">${escapeHtml(elA.icon)} ${escapeHtml(elA.name)} + ${escapeHtml(elB.icon)} ${escapeHtml(elB.name)} = ${escapeHtml(resultEl.name)}</p>
-          <p class="result-card__desc">${escapeHtml(resultEl.description)}</p>
-        </div>
-        <div class="result-card__actions">
-          <button type="button" class="ghost-btn ghost-btn--accent" data-use-result="${escapeHtml(resultEl.id)}">Use it</button>
-        </div>
-      `;
-    }
-
-    showResultKnown(resultEl, elA, elB, isNewRecipe) {
-      const card = this.dom["result-card"];
-      card.className = "result-card result-card--known";
-      card.style.setProperty("--result-color", resultEl.color || "#fbbf24");
-      const eyebrow = isNewRecipe ? "★ New Formula · Element Already Known" : "Already Discovered";
-      card.innerHTML = `
-        <div class="result-card__badge-icon" aria-hidden="true">${escapeHtml(resultEl.icon)}</div>
-        <div class="result-card__body">
-          <span class="result-card__eyebrow">${eyebrow}</span>
-          <h3 class="result-card__title">${escapeHtml(resultEl.name)}</h3>
-          <p class="result-card__formula">${escapeHtml(elA.icon)} ${escapeHtml(elA.name)} + ${escapeHtml(elB.icon)} ${escapeHtml(elB.name)} = ${escapeHtml(resultEl.name)}</p>
-          <p class="result-card__desc">Already in your grimoire — try combining it with something new!</p>
-        </div>
-        <div class="result-card__actions">
-          <button type="button" class="ghost-btn" data-use-result="${escapeHtml(resultEl.id)}">Use it</button>
-        </div>
-      `;
-    }
-
-    showResultNone(message, elA = null, elB = null) {
-      const card = this.dom["result-card"];
-      card.className = "result-card result-card--none";
-      card.style.setProperty("--result-color", "#f87171");
-      const formula =
-        elA && elB
-          ? `<p class="result-card__formula">${escapeHtml(elA.icon)} ${escapeHtml(elA.name)} + ${escapeHtml(elB.icon)} ${escapeHtml(elB.name)} → ∅</p>`
-          : "";
-      card.innerHTML = `
-        <div class="result-card__badge-icon" aria-hidden="true">💨</div>
-        <div class="result-card__body">
-          <span class="result-card__eyebrow">No Reaction</span>
-          <h3 class="result-card__title">Nothing Formed</h3>
-          ${formula}
-          <p class="result-card__desc">${escapeHtml(message)}</p>
-        </div>
-      `;
-    }
-
-    openJournalModal() {
-      this.dom["journal-modal"].classList.remove("hidden");
-      this.renderJournalBody();
-    }
-
-    renderJournalBody() {
-      const body = this.dom["journal-body"];
-      this.dom["journal-subtitle"].textContent =
-        `${this.discoveredRecipes.size} / ${this.recipes.length} formulas unveiled · ${this.discoveredSet.size} / ${this.elements.length} elements`;
-
-      document.querySelectorAll("[data-journal-tab]").forEach((btn) => {
-        const active = btn.dataset.journalTab === this.activeJournalTab;
-        btn.classList.toggle("is-active", active);
-        btn.setAttribute("aria-selected", String(active));
+      document.querySelectorAll("[data-recipe-filter]").forEach((btn) => {
+        btn.classList.toggle("is-active", btn.dataset.recipeFilter === this.recipeFilter);
       });
 
-      if (this.activeJournalTab === "recipes") {
+      const body = this.dom["recipes-body"];
+      if (this.recipeFilter === "discovered") {
         const known = Array.from(this.discoveredRecipes)
           .map((key) => this.recipeMap.get(key))
           .filter(Boolean);
 
         if (known.length === 0) {
-          body.innerHTML = '<p class="confirm-text">No recipes discovered yet. Combine elements in the crucible to fill your journal!</p>';
+          body.innerHTML = '<p class="empty-note">No formulas discovered yet. Return to the Laboratory and begin experimenting!</p>';
           return;
         }
 
         body.innerHTML = `
-          <div class="recipe-list">
+          <div class="ledger-grid">
             ${known
               .map((rec) => {
                 const a = this.elementsById.get(rec.ingredients[0]);
                 const b = this.elementsById.get(rec.ingredients[1]);
                 const r = this.elementsById.get(rec.result);
                 return `
-                  <div class="recipe-row">
-                    <div class="recipe-row__formula">
-                      <span>${escapeHtml(a.icon)} ${escapeHtml(a.name)}</span>
-                      <span class="recipe-row__op">+</span>
-                      <span>${escapeHtml(b.icon)} ${escapeHtml(b.name)}</span>
-                      <span class="recipe-row__op">=</span>
-                      <span class="recipe-row__result">${escapeHtml(r.icon)} ${escapeHtml(r.name)}</span>
+                  <div class="ledger-row">
+                    <div class="ledger-formula">
+                      <span>${escapeHtml(a.name)}</span>
+                      <span class="ledger-op">+</span>
+                      <span>${escapeHtml(b.name)}</span>
+                      <span class="ledger-op">=</span>
+                      <span class="ledger-result">${escapeHtml(r.name)}</span>
                     </div>
-                    <button type="button" class="ghost-btn" data-load-pair="${escapeHtml(a.id)}|${escapeHtml(b.id)}">Load</button>
-                  </div>
-                `;
-              })
-              .join("")}
-          </div>
-        `;
-      } else if (this.activeJournalTab === "categories") {
-        const cats = [...new Set(this.elements.map((e) => e.category))];
-        body.innerHTML = `
-          <div class="mastery-grid">
-            ${cats
-              .map((cat) => {
-                const meta = CATEGORY_META[cat] || { label: cat, icon: "•" };
-                const total = this.elements.filter((e) => e.category === cat).length;
-                const found = this.elements.filter((e) => e.category === cat && this.discoveredSet.has(e.id)).length;
-                const pct = total ? Math.round((found / total) * 100) : 0;
-                return `
-                  <div class="mastery-card">
-                    <div class="mastery-card__top">
-                      <span>${escapeHtml(meta.icon)} ${escapeHtml(meta.label)}</span>
-                      <span class="mastery-card__count">${found} / ${total}</span>
-                    </div>
-                    <div class="progress-bar">
-                      <div class="progress-bar__fill" style="width:${pct}%"></div>
-                    </div>
+                    <button type="button" class="mini-ink-btn" data-load-pair="${escapeHtml(a.id)}|${escapeHtml(b.id)}">Load</button>
                   </div>
                 `;
               })
@@ -888,39 +840,172 @@
           </div>
         `;
       } else {
-        const hints = this.getCraftableHints().slice(0, 6);
+        const hints = this.getCraftableHints();
         if (hints.length === 0) {
-          body.innerHTML = '<p class="confirm-text">✨ Remarkable! No undiscovered craftable combinations remain.</p>';
+          body.innerHTML = '<p class="empty-note">All craftable formulas have been unveiled!</p>';
           return;
         }
 
-        body.innerHTML = hints
-          .map((hint) => {
-            const a = this.elementsById.get(hint.ingredients[0]);
-            return `
-              <div class="hint-card">
-                <div>
-                  <p class="hint-card__riddle">${escapeHtml(hint.hint)}</p>
-                  <p class="hint-card__sub">One ingredient: <strong>${escapeHtml(a.icon)} ${escapeHtml(a.name)}</strong></p>
-                </div>
-                <button type="button" class="ghost-btn ghost-btn--accent" data-hint-slot="${escapeHtml(a.id)}">Place ${escapeHtml(a.name)}</button>
-              </div>
-            `;
-          })
-          .join("");
+        body.innerHTML = `
+          <div class="ledger-grid">
+            ${hints
+              .slice(0, 12)
+              .map((hint) => {
+                const first = this.elementsById.get(hint.ingredients[0]);
+                return `
+                  <div class="hint-ledger-card">
+                    <div>
+                      <p><em>${escapeHtml(hint.hint)}</em></p>
+                      <small>Starts with <strong>${escapeHtml(first.name)}</strong></small>
+                    </div>
+                    <button type="button" class="mini-ink-btn" data-send-el="${escapeHtml(first.id)}">Place</button>
+                  </div>
+                `;
+              })
+              .join("")}
+          </div>
+        `;
       }
+    }
+
+    renderCategoryFilters() {
+      const cats = ["all", ...new Set(this.elements.map((e) => e.category))];
+      this.dom["filter-pills"].innerHTML = cats
+        .map((cat) => {
+          const meta = CATEGORY_META[cat] || { label: cat };
+          const active = cat === this.collectionCategory ? "is-active" : "";
+          return `<button type="button" class="filter-pill ${active}" data-category="${escapeHtml(cat)}">${escapeHtml(meta.label)}</button>`;
+        })
+        .join("");
+    }
+
+    renderCollection() {
+      this.dom["collection-subtitle"].textContent =
+        `${this.discoveredSet.size} / ${this.elements.length} elements discovered`;
+
+      const query = this.collectionSearch.trim().toLowerCase();
+      let list = [...this.elements];
+
+      if (this.collectionCategory !== "all") {
+        list = list.filter((el) => el.category === this.collectionCategory);
+      }
+
+      if (query) {
+        list = list.filter((el) => {
+          const unlocked = this.discoveredSet.has(el.id);
+          return unlocked
+            ? el.name.toLowerCase().includes(query) || el.category.toLowerCase().includes(query)
+            : el.category.toLowerCase().includes(query);
+        });
+      }
+
+      if (this.collectionSort === "alpha") {
+        list.sort((a, b) => a.name.localeCompare(b.name));
+      } else if (this.collectionSort === "category") {
+        list.sort((a, b) => a.category.localeCompare(b.category) || a.tier - b.tier);
+      } else if (this.collectionSort === "discovered") {
+        list.sort((a, b) => Number(this.discoveredSet.has(b.id)) - Number(this.discoveredSet.has(a.id)) || a.tier - b.tier);
+      } else {
+        list.sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name));
+      }
+
+      this.dom["collection-grid"].innerHTML = list
+        .map((el) => {
+          const unlocked = this.discoveredSet.has(el.id);
+          if (unlocked) {
+            return `
+              <button type="button" class="collection-card" data-send-el="${escapeHtml(el.id)}" title="${escapeHtml(el.description)}">
+                <div class="collection-card__art">${renderElementMedia(el, "", "")}</div>
+                <span class="collection-card__name">${escapeHtml(el.name)}</span>
+                <span class="collection-card__meta">Tier ${el.tier} · ${escapeHtml(el.category)}</span>
+              </button>
+            `;
+          }
+          return `
+            <div class="collection-card collection-card--locked" title="Undiscovered ${escapeHtml(el.category)} element">
+              <div class="collection-card__art"><span class="collection-card__mystery">?</span></div>
+              <span class="collection-card__name">Undiscovered</span>
+              <span class="collection-card__meta">Tier ${el.tier} · ${escapeHtml(el.category)}</span>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    renderJournal() {
+      const found = this.discoveredSet.size;
+      const total = this.elements.length;
+      const pct = total ? Math.round((found / total) * 100) : 0;
+      const cats = [...new Set(this.elements.map((e) => e.category))];
+
+      const masteryHtml = cats
+        .map((cat) => {
+          const meta = CATEGORY_META[cat] || { label: cat };
+          const cTotal = this.elements.filter((e) => e.category === cat).length;
+          const cFound = this.elements.filter((e) => e.category === cat && this.discoveredSet.has(e.id)).length;
+          const cPct = cTotal ? Math.round((cFound / cTotal) * 100) : 0;
+          return `
+            <div class="mastery-card">
+              <div class="mastery-card__top">
+                <span>${escapeHtml(meta.label)}</span>
+                <span>${cFound} / ${cTotal}</span>
+              </div>
+              <div class="ink-bar"><div class="ink-bar__fill" style="width:${cPct}%"></div></div>
+            </div>
+          `;
+        })
+        .join("");
+
+      const logHtml =
+        this.discoveryLog.length === 0
+          ? '<p class="empty-note">Your chronicle is blank. Perform an experiment in the Laboratory to begin writing history.</p>'
+          : `<div class="log-list">
+              ${this.discoveryLog
+                .slice(0, 18)
+                .map((entry) => {
+                  const a = this.elementsById.get(entry.a);
+                  const b = this.elementsById.get(entry.b);
+                  const r = entry.result ? this.elementsById.get(entry.result) : null;
+                  if (!a || !b) return "";
+                  const cls = entry.type === "new" ? "log-item--new" : entry.type === "none" ? "log-item--none" : "";
+                  const label =
+                    entry.type === "new" && r
+                      ? `<strong>${escapeHtml(a.name)} + ${escapeHtml(b.name)} = ${escapeHtml(r.name)}</strong> (New!)`
+                      : entry.type === "known" && r
+                        ? `${escapeHtml(a.name)} + ${escapeHtml(b.name)} = ${escapeHtml(r.name)} (Known)`
+                        : `${escapeHtml(a.name)} + ${escapeHtml(b.name)} → No reaction`;
+                  const when = entry.time
+                    ? new Date(entry.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                    : "";
+                  return `<div class="log-item ${cls}"><span>${label}</span><small>${escapeHtml(when)}</small></div>`;
+                })
+                .join("")}
+            </div>`;
+
+      this.dom["journal-body"].innerHTML = `
+        <div class="journal-stats">
+          <div class="stat-plaque"><span class="stat-plaque__value">${found} / ${total}</span><span class="stat-plaque__label">Elements</span></div>
+          <div class="stat-plaque"><span class="stat-plaque__value">${this.discoveredRecipes.size} / ${this.recipes.length}</span><span class="stat-plaque__label">Formulas</span></div>
+          <div class="stat-plaque"><span class="stat-plaque__value">${this.attempts}</span><span class="stat-plaque__label">Attempts</span></div>
+          <div class="stat-plaque"><span class="stat-plaque__value">${pct}%</span><span class="stat-plaque__label">Mastery</span></div>
+        </div>
+        <h3 class="journal-section-title">Category Mastery</h3>
+        <div class="mastery-grid">${masteryHtml}</div>
+        <h3 class="journal-section-title">Recent Experiments</h3>
+        ${logHtml}
+      `;
     }
 
     openVictoryModal() {
       this.audio.playVictory();
-      this.fx.burst({ color: "#fde68a", count: 65, speed: 5.5 });
+      this.fx.burst({ color: "#f2cf84", count: 65, speed: 5.2 });
       this.dom["victory-stats"].innerHTML =
-        `You discovered all <strong>${this.elements.length} elements</strong> and unlocked <strong>${this.discoveredRecipes.size} formulas</strong> across <strong>${this.attempts} attempts</strong>.`;
+        `You discovered all <strong>${this.elements.length} elements</strong> and recorded <strong>${this.discoveredRecipes.size} formulas</strong> across <strong>${this.attempts} attempts</strong>.`;
       this.dom["victory-modal"].classList.remove("hidden");
     }
 
-    closeModal(modalId) {
-      const el = document.getElementById(modalId);
+    closeModal(id) {
+      const el = document.getElementById(id);
       if (el) el.classList.add("hidden");
     }
 
@@ -929,55 +1014,40 @@
       el.className = "toast";
       el.textContent = message;
       this.dom["toast-region"].appendChild(el);
-      setTimeout(() => el.remove(), 2600);
+      setTimeout(() => el.remove(), 2650);
     }
 
     bindEvents() {
-      // Top toolbar actions
+      // Navigation tabs
+      document.querySelectorAll(".nav-tab").forEach((tab) => {
+        tab.addEventListener("click", () => this.switchView(tab.dataset.view));
+      });
+      document.querySelectorAll("[data-view-target]").forEach((el) => {
+        el.addEventListener("click", () => this.switchView(el.dataset.viewTarget));
+      });
+
+      // Lab buttons
+      this.dom["slot-a"].addEventListener("click", () => this.clearSlot(0));
+      this.dom["slot-b"].addEventListener("click", () => this.clearSlot(1));
+      this.dom["btn-combine"].addEventListener("click", () => this.combineSelected());
+      this.dom["btn-clear"].addEventListener("click", () => this.clearSlots());
       this.dom["btn-hint"].addEventListener("click", () => this.showNextHint());
       this.dom["btn-hint-next"].addEventListener("click", () => this.showNextHint());
       this.dom["btn-hint-close"].addEventListener("click", () => this.hideHintBanner());
 
-      this.dom["btn-journal"].addEventListener("click", () => this.openJournalModal());
-
-      this.dom["btn-sound"].addEventListener("click", () => {
-        this.soundEnabled = !this.soundEnabled;
-        this.audio.setEnabled(this.soundEnabled);
-        this.dom["btn-sound"].setAttribute("aria-pressed", String(this.soundEnabled));
-        this.saveProgress();
-        if (this.soundEnabled) this.audio.playSelect(0);
+      // Toggle quick search in Your Elements plaque
+      this.dom["btn-toggle-search"].addEventListener("click", () => {
+        const hidden = this.dom["quick-search-wrap"].classList.toggle("hidden");
+        this.dom["btn-toggle-search"].setAttribute("aria-expanded", String(!hidden));
+        if (!hidden) this.dom["search-input"].focus();
       });
 
-      this.dom["toggle-autobrew"].addEventListener("change", (e) => {
-        this.autoBrew = e.target.checked;
-        this.saveProgress();
-        if (this.autoBrew && this.slots[0] && this.slots[1]) {
-          this.combineSelected();
-        }
+      this.dom["search-input"].addEventListener("input", (e) => {
+        this.labSearch = e.target.value;
+        this.renderInventory();
       });
 
-      this.dom["btn-reset"].addEventListener("click", () => {
-        this.dom["reset-modal"].classList.remove("hidden");
-      });
-
-      this.dom["btn-confirm-reset"].addEventListener("click", () => {
-        this.closeModal("reset-modal");
-        this.resetProgress();
-      });
-
-      this.dom["btn-victory-reset"].addEventListener("click", () => {
-        this.closeModal("victory-modal");
-        this.resetProgress();
-      });
-
-      // Crucible controls
-      this.dom["slot-a"].addEventListener("click", () => this.clearSlot(0));
-      this.dom["slot-b"].addEventListener("click", () => this.clearSlot(1));
-      this.dom["btn-combine"].addEventListener("click", () => this.combineSelected());
-      this.dom["btn-swap"].addEventListener("click", () => this.swapSlots());
-      this.dom["btn-clear"].addEventListener("click", () => this.clearSlots());
-
-      // Drag-and-drop on slots
+      // Drag and drop on slots & chamber
       [
         { el: this.dom["slot-a"], idx: 0 },
         { el: this.dom["slot-b"], idx: 1 },
@@ -991,12 +1061,11 @@
         el.addEventListener("drop", (e) => {
           e.preventDefault();
           el.classList.remove("is-dragover");
-          const elementId = e.dataTransfer.getData("text/plain");
-          if (elementId) this.selectElement(elementId, idx);
+          const id = e.dataTransfer.getData("text/plain");
+          if (id) this.selectElement(id, idx);
         });
       });
 
-      // Also allow dropping anywhere on the altar to auto-fill the next available slot
       this.dom["altar"].addEventListener("dragover", (e) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
@@ -1004,17 +1073,16 @@
       this.dom["altar"].addEventListener("drop", (e) => {
         if (e.target.closest(".slot")) return;
         e.preventDefault();
-        const elementId = e.dataTransfer.getData("text/plain");
-        if (elementId) this.selectElement(elementId);
+        const id = e.dataTransfer.getData("text/plain");
+        if (id) this.selectElement(id);
       });
 
-      // Delegated drag & click on element inventory grid
+      // Element grid click & drag
       this.dom["elements-grid"].addEventListener("click", (e) => {
         const card = e.target.closest("[data-element-id]");
         if (!card) return;
         this.selectElement(card.dataset.elementId);
       });
-
       this.dom["elements-grid"].addEventListener("dragstart", (e) => {
         const card = e.target.closest("[data-element-id]");
         if (!card) return;
@@ -1022,76 +1090,95 @@
         e.dataTransfer.effectAllowed = "copy";
       });
 
-      // Result "Use it" button
-      this.dom["result-card"].addEventListener("click", (e) => {
-        const btn = e.target.closest("[data-use-result]");
-        if (!btn) return;
-        this.clearSlots(false);
-        this.selectElement(btn.dataset.useResult, 0);
-      });
-
-      // Recent discoveries quick chip
+      // Recent Discoveries click
       this.dom["recent-list"].addEventListener("click", (e) => {
-        const chip = e.target.closest("[data-recent-id]");
-        if (!chip) return;
-        this.selectElement(chip.dataset.recentId);
+        const pairBtn = e.target.closest("[data-load-pair]");
+        if (pairBtn) {
+          const [a, b] = pairBtn.dataset.loadPair.split("|");
+          this.loadPairIntoLab(a, b);
+          return;
+        }
+        const elBtn = e.target.closest("[data-recent-id]");
+        if (elBtn) this.selectElement(elBtn.dataset.recentId);
       });
 
-      // Search, sort, and category filter
-      this.dom["search-input"].addEventListener("input", (e) => {
-        this.searchQuery = e.target.value;
-        this.renderInventory();
-      });
-
-      this.dom["sort-select"].addEventListener("change", (e) => {
-        this.sortMode = e.target.value;
-        this.renderInventory();
-      });
-
-      this.dom["filter-pills"].addEventListener("click", (e) => {
-        const pill = e.target.closest("[data-category]");
-        if (!pill) return;
-        this.activeCategory = pill.dataset.category;
-        this.renderCategoryFilters();
-        this.renderInventory();
-      });
-
-      this.dom["btn-clear-filter"].addEventListener("click", () => {
-        this.activeCategory = "all";
-        this.searchQuery = "";
-        this.dom["search-input"].value = "";
-        this.renderCategoryFilters();
-        this.renderInventory();
-      });
-
-      // Journal tabs & interactive rows
-      document.querySelectorAll("[data-journal-tab]").forEach((btn) => {
+      // Recipe Book interactions
+      document.querySelectorAll("[data-recipe-filter]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          this.activeJournalTab = btn.dataset.journalTab;
-          this.renderJournalBody();
+          this.recipeFilter = btn.dataset.recipeFilter;
+          this.renderRecipeBook();
         });
       });
 
-      this.dom["journal-body"].addEventListener("click", (e) => {
-        const loadBtn = e.target.closest("[data-load-pair]");
-        if (loadBtn) {
-          const [a, b] = loadBtn.dataset.loadPair.split("|");
-          this.loadPairIntoCrucible(a, b, true);
+      this.dom["recipes-body"].addEventListener("click", (e) => {
+        const pairBtn = e.target.closest("[data-load-pair]");
+        if (pairBtn) {
+          const [a, b] = pairBtn.dataset.loadPair.split("|");
+          this.loadPairIntoLab(a, b);
           return;
         }
-        const hintBtn = e.target.closest("[data-hint-slot]");
-        if (hintBtn) {
+        const sendBtn = e.target.closest("[data-send-el]");
+        if (sendBtn) {
           this.clearSlots(false);
-          this.selectElement(hintBtn.dataset.hintSlot, 0);
-          this.closeModal("journal-modal");
+          this.selectElement(sendBtn.dataset.sendEl, 0);
+          this.switchView("laboratory");
         }
       });
 
-      // Modal close buttons & backdrop clicks
+      // Collection interactions
+      this.dom["filter-pills"].addEventListener("click", (e) => {
+        const pill = e.target.closest("[data-category]");
+        if (!pill) return;
+        this.collectionCategory = pill.dataset.category;
+        this.renderCategoryFilters();
+        this.renderCollection();
+      });
+      this.dom["collection-search"].addEventListener("input", (e) => {
+        this.collectionSearch = e.target.value;
+        this.renderCollection();
+      });
+      this.dom["collection-sort"].addEventListener("change", (e) => {
+        this.collectionSort = e.target.value;
+        this.renderCollection();
+      });
+      this.dom["collection-grid"].addEventListener("click", (e) => {
+        const card = e.target.closest("[data-send-el]");
+        if (!card) return;
+        this.selectElement(card.dataset.sendEl);
+        this.switchView("laboratory");
+      });
+
+      // Settings & modals
+      this.dom["btn-settings"].addEventListener("click", () => {
+        this.dom["settings-modal"].classList.remove("hidden");
+      });
+      this.dom["toggle-sound"].addEventListener("change", (e) => {
+        this.soundEnabled = e.target.checked;
+        this.audio.setEnabled(this.soundEnabled);
+        this.saveProgress();
+        if (this.soundEnabled) this.audio.playSelect(0);
+      });
+      this.dom["toggle-autobrew"].addEventListener("change", (e) => {
+        this.autoBrew = e.target.checked;
+        this.saveProgress();
+        if (this.autoBrew && this.slots[0] && this.slots[1]) this.combineSelected();
+      });
+      this.dom["btn-reset"].addEventListener("click", () => {
+        this.closeModal("settings-modal");
+        this.dom["reset-modal"].classList.remove("hidden");
+      });
+      this.dom["btn-confirm-reset"].addEventListener("click", () => {
+        this.closeModal("reset-modal");
+        this.resetProgress();
+      });
+      this.dom["btn-victory-reset"].addEventListener("click", () => {
+        this.closeModal("victory-modal");
+        this.resetProgress();
+      });
+
       document.querySelectorAll("[data-close-modal]").forEach((btn) => {
         btn.addEventListener("click", () => this.closeModal(btn.dataset.closeModal));
       });
-
       document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
         backdrop.addEventListener("click", (e) => {
           if (e.target === backdrop) backdrop.classList.add("hidden");
@@ -1103,27 +1190,25 @@
         const inInput = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
         if (e.key === "Escape") {
           const openModal = document.querySelector(".modal-backdrop:not(.hidden)");
-          if (openModal) {
-            openModal.classList.add("hidden");
-          } else {
-            this.clearSlots();
-          }
+          if (openModal) openModal.classList.add("hidden");
+          else if (this.activeView !== "laboratory") this.switchView("laboratory");
+          else this.clearSlots();
           return;
         }
+        if (inInput || document.querySelector(".modal-backdrop:not(.hidden)")) return;
 
-        const openModal = document.querySelector(".modal-backdrop:not(.hidden)");
-        if (inInput || openModal) return;
-
-        if ((e.key === "Enter" || e.key === " ") && this.slots[0] && this.slots[1]) {
-          // Only trigger if focus isn't already activating a different button
+        if (e.key === "1") this.switchView("laboratory");
+        else if (e.key === "2") this.switchView("recipes");
+        else if (e.key === "3") this.switchView("collection");
+        else if (e.key === "4") this.switchView("journal");
+        else if (e.key.toLowerCase() === "h") {
+          this.switchView("laboratory");
+          this.showNextHint();
+        } else if ((e.key === "Enter" || e.key === " ") && this.activeView === "laboratory" && this.slots[0] && this.slots[1]) {
           if (document.activeElement === document.body || document.activeElement === this.dom["btn-combine"]) {
             e.preventDefault();
             this.combineSelected();
           }
-        } else if (e.key.toLowerCase() === "h") {
-          this.showNextHint();
-        } else if (e.key.toLowerCase() === "j") {
-          this.openJournalModal();
         }
       });
     }

@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>The Alchemist</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Atmospheric ambient backdrop -->
+  <div class="ambient-glow ambient-glow--center" aria-hidden="true"></div>
+  <div class="ambient-glow ambient-glow--warm" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand__sigil" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="18" cy="18" r="15.5" stroke="currentColor" stroke-width="1.25" stroke-opacity="0.7"/>
+            <path d="M18 5.5L29 24.5H7L18 5.5Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
+            <circle cx="18" cy="18.5" r="5" stroke="currentColor" stroke-width="1.25"/>
+            <circle cx="18" cy="18.5" r="1.8" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="brand__text">
+          <h1 class="brand__title">The Alchemist</h1>
+          <p class="brand__subtitle">Combine elements to unveil the Magnum Opus</p>
+        </div>
+      </div>
+
+      <div class="progress-meter" aria-label="Discovery progress">
+        <div class="progress-meter__row">
+          <span class="progress-meter__label">Discovered</span>
+          <span class="progress-meter__value" id="progress-count">0 / 0</span>
+        </div>
+        <div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar">
+          <div class="progress-bar__fill" id="progress-fill"></div>
+        </div>
+      </div>
+
+      <nav class="topbar__actions" aria-label="Alchemist tools">
+        <button type="button" class="tool-btn" id="btn-hint" title="Reveal a craftable hint (H)">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M10 2.5a5 5 0 0 0-3 9c.55.44.9 1.07.98 1.77L8 14h4l.02-.73c.08-.7.43-1.33.98-1.77a5 5 0 0 0-3-9Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+            <path d="M8.25 16.5h3.5M10 14v2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+          <span>Hint</span>
+        </button>
+
+        <button type="button" class="tool-btn" id="btn-journal" title="Open Recipe Journal (J)">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M4.5 3.5h8.25A2.75 2.75 0 0 1 15.5 6.25v10.25H6.5a2 2 0 0 0-2 2V3.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+            <path d="M4.5 16.5a2 2 0 0 1 2-2h9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            <path d="M7.5 7.5h5M7.5 10.5h3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+          <span>Journal</span>
+        </button>
+
+        <button type="button" class="tool-btn tool-btn--icon" id="btn-sound" title="Toggle sound effects" aria-pressed="true" aria-label="Toggle sound effects">
+          <svg class="icon-sound-on" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M3.5 8h3l4-3.5v11l-4-3.5h-3V8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+            <path d="M13.25 7.25a4 4 0 0 1 0 5.5M15.5 5a7 7 0 0 1 0 10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+          <svg class="icon-sound-off" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M3.5 8h3l4-3.5v11l-4-3.5h-3V8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+            <path d="m13 8 4 4m0-4-4 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+        </button>
+
+        <button type="button" class="tool-btn tool-btn--icon tool-btn--danger" id="btn-reset" title="Reset progress" aria-label="Reset progress">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M4.5 10a5.5 5.5 0 1 0 1.4-3.65L4 8.25" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M4 4.5v3.75h3.75" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </nav>
+    </header>
+
+    <!-- Main Two-Column Workshop -->
+    <main class="workspace">
+      <!-- Left Stage: Crafting Crucible -->
+      <section class="crucible-panel" aria-label="Transmutation Crucible">
+        <div class="crucible-panel__header">
+          <div>
+            <h2 class="section-title">The Crucible</h2>
+            <p class="section-hint">Click or drag two elements to combine them</p>
+          </div>
+          <label class="autobrew-toggle" title="Automatically transmute when both slots are filled">
+            <input type="checkbox" id="toggle-autobrew">
+            <span class="autobrew-toggle__track">
+              <span class="autobrew-toggle__thumb"></span>
+            </span>
+            <span class="autobrew-toggle__label">Auto-brew</span>
+          </label>
+        </div>
+
+        <!-- Transmutation Stage -->
+        <div class="altar" id="altar">
+          <canvas id="fx-canvas" class="fx-canvas" aria-hidden="true"></canvas>
+
+          <!-- Decorative rotating transmutation circle SVG -->
+          <div class="altar__circle" aria-hidden="true">
+            <svg viewBox="0 0 360 360" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="180" cy="180" r="168" stroke="url(#brassGrad)" stroke-width="1" stroke-dasharray="6 10" stroke-opacity="0.45"/>
+              <circle cx="180" cy="180" r="146" stroke="url(#brassGrad)" stroke-width="1" stroke-opacity="0.24"/>
+              <polygon points="180,34 306,253 54,253" stroke="url(#brassGrad)" stroke-width="0.9" stroke-opacity="0.18"/>
+              <polygon points="180,326 54,107 306,107" stroke="url(#brassGrad)" stroke-width="0.9" stroke-opacity="0.18"/>
+              <defs>
+                <linearGradient id="brassGrad" x1="0" y1="0" x2="360" y2="360" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#e3c07b"/>
+                  <stop offset="0.5" stop-color="#9e763a"/>
+                  <stop offset="1" stop-color="#e3c07b"/>
+                </linearGradient>
+              </defs>
+            </svg>
+          </div>
+
+          <div class="slots-row">
+            <!-- Slot A -->
+            <button
+              type="button"
+              class="slot"
+              id="slot-a"
+              data-slot="0"
+              aria-label="Ingredient slot 1. Click to clear when filled."
+            >
+              <span class="slot__ring" aria-hidden="true"></span>
+              <span class="slot__index">I</span>
+              <span class="slot__content" id="slot-a-content">
+                <span class="slot__placeholder-icon">+</span>
+                <span class="slot__placeholder-label">First Element</span>
+              </span>
+            </button>
+
+            <!-- Center Combine Trigger -->
+            <div class="combine-hub">
+              <button
+                type="button"
+                class="combine-btn"
+                id="btn-combine"
+                disabled
+                aria-label="Combine selected elements"
+                title="Transmute (Enter / Space)"
+              >
+                <span class="combine-btn__glow" aria-hidden="true"></span>
+                <span class="combine-btn__symbol" aria-hidden="true">✦</span>
+                <span class="combine-btn__label">Transmute</span>
+              </button>
+            </div>
+
+            <!-- Slot B -->
+            <button
+              type="button"
+              class="slot"
+              id="slot-b"
+              data-slot="1"
+              aria-label="Ingredient slot 2. Click to clear when filled."
+            >
+              <span class="slot__ring" aria-hidden="true"></span>
+              <span class="slot__index">II</span>
+              <span class="slot__content" id="slot-b-content">
+                <span class="slot__placeholder-icon">+</span>
+                <span class="slot__placeholder-label">Second Element</span>
+              </span>
+            </button>
+          </div>
+
+          <div class="altar__controls">
+            <button type="button" class="ghost-btn" id="btn-swap" disabled title="Swap slots">
+              ⇄ Swap
+            </button>
+            <button type="button" class="ghost-btn" id="btn-clear" disabled title="Clear crucible (Esc)">
+              ✕ Clear
+            </button>
+          </div>
+        </div>
+
+        <!-- Reaction Result Panel -->
+        <div class="result-stage" id="result-stage" aria-live="polite" aria-atomic="true">
+          <div class="result-card result-card--idle" id="result-card">
+            <p class="result-card__idle-text">
+              Select <strong>two elements</strong> from your grimoire shelf to begin transmutation.
+              <span class="result-card__tip">Try combining <kbd>Fire</kbd> + <kbd>Water</kbd>.</span>
+            </p>
+          </div>
+        </div>
+
+        <!-- Hint Toast / Inline Card -->
+        <div class="hint-banner hidden" id="hint-banner" role="status">
+          <div class="hint-banner__body">
+            <span class="hint-banner__eyebrow">Alchemical Whisper</span>
+            <p class="hint-banner__text" id="hint-text"></p>
+          </div>
+          <div class="hint-banner__actions">
+            <button type="button" class="ghost-btn ghost-btn--accent" id="btn-hint-next">Next</button>
+            <button type="button" class="ghost-btn" id="btn-hint-close" aria-label="Close hint">✕</button>
+          </div>
+        </div>
+
+        <!-- Recent Discoveries Ribbon -->
+        <div class="recent-strip">
+          <div class="recent-strip__header">
+            <span class="recent-strip__title">Recent Discoveries</span>
+            <span class="recent-strip__meta" id="attempts-meta">0 attempts</span>
+          </div>
+          <div class="recent-strip__list" id="recent-list">
+            <span class="recent-strip__empty">New discoveries will appear here.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Stage: Inventory / Grimoire Shelf -->
+      <section class="inventory-panel" aria-label="Discovered Elements">
+        <div class="inventory-panel__header">
+          <div class="inventory-title-row">
+            <h2 class="section-title">Grimoire Shelf</h2>
+            <span class="count-pill" id="inventory-showing">4 items</span>
+          </div>
+
+          <div class="inventory-controls">
+            <div class="search-box">
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.5"/>
+                <path d="m13.2 13.2 3.3 3.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              <input
+                type="search"
+                id="search-input"
+                placeholder="Search elements..."
+                autocomplete="off"
+                aria-label="Search discovered elements"
+              >
+            </div>
+
+            <select id="sort-select" class="sort-select" aria-label="Sort elements">
+              <option value="discovered">Discovery order</option>
+              <option value="alpha">A – Z</option>
+              <option value="tier">Tier</option>
+              <option value="category">Category</option>
+            </select>
+          </div>
+
+          <div class="filter-pills" id="filter-pills" role="tablist" aria-label="Filter by category"></div>
+        </div>
+
+        <div class="elements-grid-wrap">
+          <div class="elements-grid" id="elements-grid" role="list"></div>
+          <div class="empty-filter hidden" id="empty-filter">
+            <p>No discovered elements match that filter.</p>
+            <button type="button" class="ghost-btn" id="btn-clear-filter">Show all</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Recipe Journal Modal -->
+  <div class="modal-backdrop hidden" id="journal-modal" role="dialog" aria-modal="true" aria-labelledby="journal-title">
+    <div class="modal">
+      <div class="modal__header">
+        <div>
+          <h2 class="modal__title" id="journal-title">Alchemist's Journal</h2>
+          <p class="modal__subtitle" id="journal-subtitle">Track formulas, mastery, and unseen paths</p>
+        </div>
+        <button type="button" class="modal__close" data-close-modal="journal-modal" aria-label="Close journal">✕</button>
+      </div>
+
+      <div class="modal__tabs" role="tablist">
+        <button type="button" class="tab-btn is-active" data-journal-tab="recipes" role="tab" aria-selected="true">Recipes</button>
+        <button type="button" class="tab-btn" data-journal-tab="categories" role="tab" aria-selected="false">Mastery</button>
+        <button type="button" class="tab-btn" data-journal-tab="hints" role="tab" aria-selected="false">Craftable Hints</button>
+      </div>
+
+      <div class="modal__body" id="journal-body"></div>
+    </div>
+  </div>
+
+  <!-- Reset Confirmation Modal -->
+  <div class="modal-backdrop hidden" id="reset-modal" role="dialog" aria-modal="true" aria-labelledby="reset-title">
+    <div class="modal modal--narrow">
+      <div class="modal__header">
+        <h2 class="modal__title" id="reset-title">Reset Progress?</h2>
+        <button type="button" class="modal__close" data-close-modal="reset-modal" aria-label="Close dialog">✕</button>
+      </div>
+      <div class="modal__body">
+        <p class="confirm-text">
+          All discovered elements, recipes, and attempt history stored in this browser will be cleared. You will start fresh with <strong>Fire</strong>, <strong>Water</strong>, <strong>Earth</strong>, and <strong>Air</strong>.
+        </p>
+        <div class="modal__footer-actions">
+          <button type="button" class="ghost-btn" data-close-modal="reset-modal">Cancel</button>
+          <button type="button" class="danger-btn" id="btn-confirm-reset">Yes, Reset</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Victory / Completion Modal -->
+  <div class="modal-backdrop hidden" id="victory-modal" role="dialog" aria-modal="true" aria-labelledby="victory-title">
+    <div class="modal modal--narrow modal--victory">
+      <div class="victory-sigil" aria-hidden="true">✨</div>
+      <h2 class="modal__title victory-title" id="victory-title">Magnum Opus Complete</h2>
+      <p class="confirm-text" id="victory-stats"></p>
+      <div class="modal__footer-actions modal__footer-actions--center">
+        <button type="button" class="primary-btn" data-close-modal="victory-modal">Continue Exploring</button>
+        <button type="button" class="ghost-btn" id="btn-victory-reset">Play Again</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div class="toast-region" id="toast-region" aria-live="polite"></div>
+
+  <!-- Optional file:// fallback (used only if fetch() of JSON files is blocked by browser CORS) -->
+  <script src="data/fallback-data.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
